@@ -1,17 +1,20 @@
 # @plaindo/dav-core
 
-CalDAV discovery, versioned reads and writes, iCalendar recurrence, and portable calendar synchronization. The initial extraction uses `ical.js`, `timezones-ical-library`, and `saxes`. The host supplies HTTP transport, credential handling, URL policy, and storage for the calendar cache.
+CalDAV discovery, versioned reads and writes, WebDAV collections and files, iCalendar recurrence, and portable calendar synchronization. The host supplies Fetch, credential handling and storage for the calendar cache.
 
 ```js
-import { discoverCalendars, fetchCalendarEvents } from '@plaindo/dav-core';
+import { createDavClient, discoverCalendars, fetchCalendarEvents } from '@plaindo/dav-core';
 
-const calendars = await discoverCalendars(endpoint, discoveryTransport);
+const dav = createDavClient(endpoint, { fetch: globalThis.fetch, headers: accountHeaders });
+const calendars = await discoverCalendars(endpoint, dav.calendarTransport);
 if (calendars[0]) {
-  const snapshot = await fetchCalendarEvents(eventTransport, calendars[0].url);
+  const snapshot = await fetchCalendarEvents(dav.eventTransport, calendars[0].url);
   console.log(snapshot);
 }
 ```
 
-Discovery receives the URL, depth, and XML body of a PROPFIND. The transport returns a status, response body, and Location where present. The event transport maps create and update requests to `If-None-Match: *` and `If-Match` respectively. The host checks each URL before attaching credentials and preserves the ETag returned by the server.
+For WebDAV, use `stat(url)` for the target metadata and `list(collectionUrl)` for its immediate children. `get`, `head` and `makeCollection` return Fetch responses. `create` sends `If-None-Match: *`. `update` and `remove` require a strong ETag and send `If-Match`. Inspect the response status before committing an operation locally.
+
+`tsdav` 2.5.1 (MIT) builds and sends DAV XML requests with `davRequest` and performs conditional mutations through `createObject`, `updateObject` and `deleteObject`. The Core validates raw multistatus XML with `saxes` to preserve namespace, per-resource status and sync token checks. `ical.js` and `timezones-ical-library` handle calendar data and recurrence. GET and HEAD use Fetch directly so callers can stream the original response. The host transport must honor the supplied abort signal and manual redirect mode. The client limits requests to the configured origin unless the caller explicitly allows additional HTTPS origins.
 
 Requires Node.js 20 or later when used from Node. Licensed under [BSD 3-Clause](LICENSE). The locked distribution of `saxes` 5.0.1 omits its license file, so a [copy of its ISC license](licenses/saxes-5.0.1.txt) accompanies this package.

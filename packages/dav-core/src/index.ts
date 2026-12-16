@@ -6,3 +6,4 @@ export * from './events.ts';
 export * from './offline.ts';
 export * from './moves.ts';
 export * from './etag.ts';
+export * from './client.ts';

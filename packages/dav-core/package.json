@@ -20,6 +20,7 @@
   "dependencies": {
     "ical.js": "2.2.1",
     "saxes": "5.0.1",
-    "timezones-ical-library": "2.3.2"
+    "timezones-ical-library": "2.3.2",
+    "tsdav": "2.5.1"
   }
 }
