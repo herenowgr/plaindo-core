@@ -1,0 +1,25 @@
+{
+  "name": "@plaindo/dav-core",
+  "version": "0.1.0",
+  "description": "CalDAV discovery, iCalendar, event writes and synchronization over an injected transport.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "files": ["dist", "README.md", "LICENSE", "licenses"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./calendar": { "types": "./dist/calendarEvents.d.ts", "import": "./dist/calendarEvents.js" },
+    "./calendars": { "types": "./dist/calendars.d.ts", "import": "./dist/calendars.js" },
+    "./discovery": { "types": "./dist/discovery.d.ts", "import": "./dist/discovery.js" },
+    "./events": { "types": "./dist/events.d.ts", "import": "./dist/events.js" },
+    "./offline": { "types": "./dist/offline.d.ts", "import": "./dist/offline.js" },
+    "./moves": { "types": "./dist/moves.d.ts", "import": "./dist/moves.js" },
+    "./etag": { "types": "./dist/etag.d.ts", "import": "./dist/etag.js" }
+  },
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "ical.js": "2.2.1",
+    "saxes": "5.0.1",
+    "timezones-ical-library": "2.3.2"
+  }
+}

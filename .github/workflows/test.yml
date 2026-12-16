@@ -1,0 +1,41 @@
+name: Core tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - if: github.event_name != 'workflow_dispatch' || matrix.node != 24
+        run: npm run test:ci
+      - name: Build and verify release tarballs
+        if: github.event_name == 'workflow_dispatch' && matrix.node == 24
+        run: npm run test:ci -- release-assets
+      - name: Record source and checksums
+        if: github.event_name == 'workflow_dispatch' && matrix.node == 24
+        working-directory: release-assets
+        run: |
+          git rev-parse HEAD > SOURCE-SHA.txt
+          sha256sum -- *.tgz > SHA256SUMS.txt
+      - name: Retain verified tarballs
+        if: github.event_name == 'workflow_dispatch' && matrix.node == 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: plaindo-core-${{ github.sha }}
+          path: release-assets/
+          if-no-files-found: error

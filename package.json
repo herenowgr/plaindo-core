@@ -1,0 +1,21 @@
+{
+  "name": "plaindo-core",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "workspaces": [
+    "packages/gtdtxt-core",
+    "packages/dav-core",
+    "packages/gtdtxt-dav"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run build && node --test",
+    "test:pack": "npm run build && node scripts/verify-packages.mjs",
+    "test:ci": "npm run build && node --test && node scripts/verify-packages.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
