@@ -2,7 +2,7 @@
   "name": "@plaindo/gtdtxt-core",
   "version": "0.1.0",
   "description": "Parse and update GTD.txt collections while preserving source text.",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "type": "module",
   "engines": { "node": ">=20" },
   "files": ["dist", "README.md", "LICENSE"],

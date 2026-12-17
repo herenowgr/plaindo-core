@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { readRecords } from '../models/collection.ts';
 import type { Collection, LocatedRecord } from '../models/collection.ts';
 import { indexIdentities, metadataValues, recordKey } from '../rules/relationships.ts';

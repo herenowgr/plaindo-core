@@ -6,4 +6,4 @@ The caller supplies the collection and transport and keeps approvals and its ope
 
 The conversion between a task and an event works through the calendar adapter supplied by the caller. A CalDAV account uses the DAV transport. PlainDo's Android Calendar integration uses the Android Calendar Provider adapter and verifies the write against the Provider.
 
-Requires Node.js 20 or later when used from Node. Licensed under [BSD 3-Clause](LICENSE).
+Requires Node.js 20 or later when used from Node. Licensed under [MIT License](LICENSE).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { isCalendarDate } from '../models/collection.ts';
 import { weeklyReview, weeklyReviewDate, weeklyReviewRun } from '../models/weeklyReview.ts';
 import type { LocatedRecord } from '../models/collection.ts';

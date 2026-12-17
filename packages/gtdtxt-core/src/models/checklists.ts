@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 /**
  * Checklists (GTD.txt "Optional checklists"): plain files in `checklists/`, one item per line.
  * A line that starts with lowercase `x ` is a checked item. Blank lines and lines with only

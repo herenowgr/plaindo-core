@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import ICAL from 'ical.js';
 import { parseCalendar } from './calendarEvents.ts';
 import type { EventResource } from './calendarEvents.ts';

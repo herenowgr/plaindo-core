@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import type { GtdDocument } from '../models/document.ts';
 
 export function serializeDocument(document: GtdDocument): string {

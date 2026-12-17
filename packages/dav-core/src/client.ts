@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { createObject, davRequest, deleteObject, updateObject } from 'tsdav';
 import { CalDavError, parseCalDavMultistatus } from './discovery.ts';
 import type { CalendarTransport } from './discovery.ts';

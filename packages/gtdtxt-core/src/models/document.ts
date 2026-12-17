@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 export const collectionFiles = [
   'inbox.txt',
   'todo.txt',

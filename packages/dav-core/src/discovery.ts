@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { SaxesParser } from 'saxes';
 import { calendarCollectionKey } from './calendars.ts';
 import type { CalendarAccess, CalendarCollection } from './calendars.ts';

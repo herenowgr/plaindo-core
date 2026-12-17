@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CalDavError, DavHttpError, calendarOccurrences, calendarSearchEntries, changeCalendarEvent, createCalendarEvent, createDavClient,

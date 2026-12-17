@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 export type CalendarAccess = 'writable' | 'read-only' | 'limited' | 'unknown';
 export type CalendarMode = 'read-write' | 'read-only';
 

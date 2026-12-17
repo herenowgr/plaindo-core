@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { isCalendarDate } from '../models/collection.ts';
 
 type Unit = 'd' | 'w' | 'm' | 'y';

@@ -11,4 +11,4 @@ const collection = saveRecord(emptyCollection(), {
 });
 ```
 
-Requires Node.js 20 or later when used from Node. Licensed under [BSD 3-Clause](LICENSE).
+Requires Node.js 20 or later when used from Node. Licensed under [MIT License](LICENSE).

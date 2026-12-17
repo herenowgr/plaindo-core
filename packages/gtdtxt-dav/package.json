@@ -2,7 +2,7 @@
   "name": "@plaindo/gtdtxt-dav",
   "version": "0.1.0",
   "description": "Transfer rules between GTD.txt records and CalDAV events.",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "type": "module",
   "engines": { "node": ">=20" },
   "files": ["dist", "README.md", "LICENSE"],

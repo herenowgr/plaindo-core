@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import type { LocatedRecord } from '../models/collection.ts';
 
 export function recordKey(row: Pick<LocatedRecord, 'file' | 'line'>): string {

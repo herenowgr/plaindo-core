@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { metadataToken } from '../parser/tokens.ts';
 
 export const archiveFields = new Set(['pri', 'status', 'from']);

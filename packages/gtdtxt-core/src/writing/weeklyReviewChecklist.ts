@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { uncheckAll } from '../models/checklists.ts';
 import type { weeklyReview } from '../models/weeklyReview.ts';
 

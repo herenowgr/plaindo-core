@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { calendarCollectionKey, canWriteCalendar } from './calendars.ts';
 import type { CalendarAccount, CalendarCollection } from './calendars.ts';
 import type { EventResource } from './calendarEvents.ts';

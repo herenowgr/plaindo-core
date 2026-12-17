@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { isCalendarDate, readRecords, energyLevels, dependencyIds, indexIdentities, metadataValues, parseDocument, parseRecord } from '@plaindo/gtdtxt-core';
 import type { Collection, CollectionFile, LocatedRecord } from '@plaindo/gtdtxt-core';
 import { emptyEventDraft } from '@plaindo/dav-core/calendar';

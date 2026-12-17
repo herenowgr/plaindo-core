@@ -18,4 +18,4 @@ Each push to `main` runs the **Core tests** workflow and builds the three npm ta
 
 Consumers install the versioned `.tgz` asset URLs from the release. Use only the DAV tarball for a DAV-only project. Install all three URLs in one npm command when consuming `@plaindo/gtdtxt-dav`, so its internal dependencies resolve to the other two tarballs of the same version. Commit the generated `package.json` and `package-lock.json`. Check the resolved release URLs and npm integrity fields, then verify `npm ci` in a clean checkout before removing the old package sources. Use the supported Node version for each product and confirm that the packaged application starts without access to GitHub.
 
-The packages are distributed under the [BSD 3-Clause License](LICENSE). Runtime dependencies carry their own licenses.
+PlainDo Core is open source under the [MIT License](LICENSE). You can use, study, modify, and share it for personal, educational, or commercial purposes. Include the copyright and license notices when you share copies or substantial portions of the code. Runtime dependencies carry their own licenses.

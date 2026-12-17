@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { collectionFiles } from './document.ts';
 import type { CollectionFile } from './document.ts';
 import { parseDocument } from '../parser/parseDocument.ts';

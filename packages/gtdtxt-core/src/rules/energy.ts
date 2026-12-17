@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 export const energyLevels = [
   { context: 'lowenergy', label: 'Low' },
   { context: 'mediumenergy', label: 'Medium' },

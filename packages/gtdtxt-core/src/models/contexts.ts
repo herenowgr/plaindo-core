@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { parseDocument } from '../parser/parseDocument.ts';
 import { isEnergyContext } from '../rules/energy.ts';
 

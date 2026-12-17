@@ -2,7 +2,7 @@
   "name": "@plaindo/dav-core",
   "version": "0.1.0",
   "description": "CalDAV discovery, iCalendar, event writes and synchronization over an injected transport.",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "type": "module",
   "engines": { "node": ">=20" },
   "files": ["dist", "README.md", "LICENSE", "licenses"],

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT
 import { collectionFiles, contextsFile } from './document.ts';
 import { encodeMetadataValue } from '../parser/tokens.ts';
 
