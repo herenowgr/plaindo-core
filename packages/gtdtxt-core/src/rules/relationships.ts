@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 import type { LocatedRecord } from '../models/collection.ts';
+import type { CollectionFile } from '../models/document.ts';
 
 export function recordKey(row: Pick<LocatedRecord, 'file' | 'line'>): string {
   return `${row.file}:${row.line}`;
 }
 
-export function metadataValues({ record }: LocatedRecord, key: string): string[] {
+export function metadataValues({ record }: Pick<LocatedRecord, 'record'>, key: string): string[] {
   return record.metadata.filter((field) => field.key === key).map((field) => field.value);
 }
 
@@ -13,12 +14,36 @@ export function dependencyIds(row: LocatedRecord): string[] {
   return metadataValues(row, 'after').flatMap((value) => value.split(','));
 }
 
+export function horizonLevel(row: Pick<LocatedRecord, 'file' | 'record'>): number | undefined {
+  if (row.file !== 'horizons.txt') return;
+  const [level, ...extra] = metadataValues(row, 'h');
+  if (!extra.length && /^[2-5]$/u.test(level ?? '')) return Number(level);
+}
+
+export function horizonLinks(records: readonly LocatedRecord[], row: LocatedRecord) {
+  const level = horizonLevel(row);
+  const identities = indexIdentities(records);
+  if (row.file === 'projects.txt' && row.record.status === 'open') {
+    const [id, ...extra] = metadataValues(row, 'area');
+    const target = id && validRecordId(id) && !extra.length ? identities.resolve(id) : undefined;
+    return { area: target && horizonLevel(target) === 2 ? target : undefined };
+  }
+  const [id, ...extra] = metadataValues(row, 'parent');
+  const target = level && id && validRecordId(id) && !extra.length ? identities.resolve(id) : undefined;
+  const higher = target && horizonLevel(target);
+  return { level, parent: level && higher && higher > level ? target : undefined };
+}
+
 export function indexIdentities(records: readonly LocatedRecord[]) {
   const rowsById = new Map<string, LocatedRecord[]>();
   const idValues = new Map<string, string[]>();
+  const referenced = new Set<string>();
   for (const row of records) {
     const values = metadataValues(row, 'id');
     idValues.set(recordKey(row), values);
+    for (const id of [...dependencyIds(row), ...metadataValues(row, 'parent'), ...metadataValues(row, 'area')]) {
+      referenced.add(id);
+    }
     for (const id of new Set(values)) {
       const rows = rowsById.get(id) ?? [];
       rows.push(row);
@@ -38,7 +63,10 @@ export function indexIdentities(records: readonly LocatedRecord[]) {
     if (id && rowsById.get(id)!.length > 1) return `Duplicate ID: ${id}`;
   }
 
-  return { resolve, issue, has: (id: string) => rowsById.has(id) };
+  return {
+    resolve, issue, has: (id: string) => rowsById.has(id),
+    isReserved: (id: string) => rowsById.has(id) || referenced.has(id),
+  };
 }
 
 type Graph = Map<string, Set<string>>;
@@ -93,7 +121,7 @@ export function analyzeRelationships(records: readonly LocatedRecord[]) {
   const projectTags = new Map<string, LocatedRecord[]>();
   for (const project of projects) {
     const [tag] = project.record.projects;
-    if (!tag) continue;
+    if (!tag || project.record.projects.length !== 1) continue;
     const matches = projectTags.get(tag) ?? [];
     matches.push(project);
     projectTags.set(tag, matches);
@@ -105,7 +133,7 @@ export function analyzeRelationships(records: readonly LocatedRecord[]) {
     const key = recordKey(action);
     const parents = metadataValues(action, 'parent');
     if (parents.length === 0) continue;
-    const parent = parents.length === 1 ? identities.resolve(parents[0]) : undefined;
+    const parent = parents.length === 1 && validRecordId(parents[0]) ? identities.resolve(parents[0]) : undefined;
     if (!parent || parent.file !== 'todo.txt' || parent.record.status !== 'open') {
       // A missing, closed or ambiguous parent is a warning, not a block: the
       // subtask stays available and the user can remove the link in one step.
@@ -137,7 +165,17 @@ export function analyzeRelationships(records: readonly LocatedRecord[]) {
   }
 
   function projectsFor(row: LocatedRecord): LocatedRecord[] {
-    return row.record.projects.flatMap((tag) => projectTags.get(tag) ?? []);
+    if (row.file === 'todo.txt' && row.record.projects.length !== 1) return [];
+    return [...new Set(row.record.projects)].flatMap((tag) => {
+      const matches = projectTags.get(tag);
+      return matches?.length === 1 ? matches : [];
+    });
+  }
+
+  function projectWarning(row: LocatedRecord): string | undefined {
+    if (row.file === 'todo.txt' && row.record.projects.length > 1) return 'Multiple project tags on this action';
+    const shared = row.record.projects.find((tag) => (projectTags.get(tag)?.length ?? 0) > 1);
+    if (shared) return `Multiple active projects use +${shared}`;
   }
 
   /** True when `row` is a subtask (at any depth) of `ancestor`. */
@@ -181,7 +219,7 @@ export function analyzeRelationships(records: readonly LocatedRecord[]) {
   }
   const dependencyCycles = cycleMembers(graph);
 
-  return { identities, lineage, projectsFor, inheritedDependencyIds, isDescendantOf, parentIssues, parentCycles, dependencyCycles, childrenOf, parentOf };
+  return { identities, lineage, projectsFor, projectWarning, inheritedDependencyIds, isDescendantOf, parentIssues, parentCycles, dependencyCycles, childrenOf, parentOf };
 }
 
 type Selection = Pick<LocatedRecord, 'file' | 'line' | 'raw'>;
@@ -198,14 +236,28 @@ export function locateSelection<T extends LocatedRecord>(records: readonly T[], 
   return moved.length === 1 ? moved[0] : undefined;
 }
 
-const idAlphabet = 'abcdefghijkmnpqrstuvwxyz23456789';
+const idPrefixes: Partial<Record<CollectionFile, string>> = {
+  'todo.txt': 't',
+  'projects.txt': 'p',
+  'waitingfor.txt': 'w',
+  'horizons.txt': 'h',
+};
 
-/** Short random IDs (6 characters, about 10^9 values) that stay readable in plain text. */
-export function newRecordId(taken: (id: string) => boolean): string {
-  const bytes = new Uint8Array(6);
+export function validRecordId(id: string): boolean {
+  return /^[tpwh][0-9]+$/u.test(id);
+}
+
+export function validNewRecordId(id: string, file: CollectionFile): boolean {
+  return validRecordId(id) && id[0] === idPrefixes[file];
+}
+
+export function newRecordId(taken: (id: string) => boolean, file: CollectionFile = 'todo.txt'): string {
+  const prefix = idPrefixes[file];
+  if (!prefix) throw new Error('This list cannot assign new IDs.');
+  const number = new Uint32Array(1);
   for (;;) {
-    crypto.getRandomValues(bytes);
-    const id = [...bytes].map((byte) => idAlphabet[byte % idAlphabet.length]).join('');
-    if (!/^\d+$/u.test(id) && !taken(id)) return id;
+    crypto.getRandomValues(number);
+    const id = `${prefix}${number[0]}`;
+    if (!taken(id)) return id;
   }
 }

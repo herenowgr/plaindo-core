@@ -114,7 +114,7 @@ export function selectViewRows<T extends LocatedRecord>(rows: readonly T[], filt
       (!filters.context || record.contexts.includes(filters.context)) &&
       (!filters.energy || record.contexts.includes(filters.energy)) &&
       (!filters.project || record.projects.includes(filters.project)) &&
-      (!filters.priority || (record.priority ?? metadataValues(row, 'pri')[0]) === filters.priority) &&
+      (!filters.priority || record.priority === filters.priority) &&
       (!filters.maxEstimate || estimate(row) <= filters.maxEstimate) &&
       (!filters.archiveStatus || record.status === filters.archiveStatus) &&
       (!filters.archiveSource || (record.status !== 'open' && (metadataValues(row, 'from')[0] ?? 'todo') === filters.archiveSource.slice(0, -4))) &&
@@ -122,8 +122,7 @@ export function selectViewRows<T extends LocatedRecord>(rows: readonly T[], filt
   });
   switch (filters.sort) {
     case 'file': return selected.sort((a, b) => collectionFiles.indexOf(a.file) - collectionFiles.indexOf(b.file) || a.line - b.line);
-    case 'priority': return selected.sort((a, b) => collator.compare(a.record.priority ?? metadataValues(a, 'pri')[0] ?? '\uffff',
-      b.record.priority ?? metadataValues(b, 'pri')[0] ?? '\uffff'));
+    case 'priority': return selected.sort((a, b) => collator.compare(a.record.priority ?? '\uffff', b.record.priority ?? '\uffff'));
     case 'due': return selected.sort((a, b) => collator.compare(dueDate(a) ?? '9999-99-99', dueDate(b) ?? '9999-99-99'));
     case 'creation': return selected.sort((a, b) => collator.compare(a.record.creationDate ?? '9999-99-99', b.record.creationDate ?? '9999-99-99'));
     case 'estimate': return selected.sort((a, b) => estimate(a) - estimate(b));

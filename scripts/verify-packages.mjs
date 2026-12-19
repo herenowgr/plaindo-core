@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -52,8 +53,29 @@ try {
 
   const plaindoConsumer = await mkdtemp(join(directory, 'all-packages-'));
   await install(plaindoConsumer, packages);
+  const projectLicense = await readFile(join(root, 'LICENSE'));
+  for (const { name, version } of packages) {
+    const packageRoot = join(plaindoConsumer, 'node_modules', name);
+    const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
+    assert.equal(manifest.name, name);
+    assert.equal(manifest.version, version);
+    assert.equal(manifest.license, 'MIT', `${name} must declare the MIT license`);
+    assert.deepEqual(await readFile(join(packageRoot, 'LICENSE')), projectLicense, `${name} must ship the project license`);
+  }
+  const saxesNotice = join('licenses', 'saxes-6.0.0.txt');
+  assert.deepEqual(
+    await readFile(join(plaindoConsumer, 'node_modules', '@plaindo/dav-core', saxesNotice)),
+    await readFile(join(root, 'packages', 'dav-core', saxesNotice)),
+  );
   await cp(join(root, 'test', 'transfers.test.mjs'), join(plaindoConsumer, 'transfers.test.mjs'));
-  execFileSync(process.execPath, ['--test', 'transfers.test.mjs'], { cwd: plaindoConsumer, stdio: 'inherit' });
+  await cp(join(root, 'test', 'protocol.test.mjs'), join(plaindoConsumer, 'protocol.test.mjs'));
+  const siblingFixture = join(root, '..', 'GTD.txt Protocol', 'examples', 'collection');
+  const fixture = process.env.PLAINDO_PROTOCOL_COLLECTION ?? (existsSync(siblingFixture) ? siblingFixture : undefined);
+  execFileSync(process.execPath, ['--test', 'transfers.test.mjs', 'protocol.test.mjs'], {
+    cwd: plaindoConsumer,
+    stdio: 'inherit',
+    env: fixture ? { ...process.env, PLAINDO_PROTOCOL_COLLECTION: fixture } : process.env,
+  });
 
   if (output) {
     await mkdir(output);

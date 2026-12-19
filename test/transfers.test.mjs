@@ -6,7 +6,7 @@ import { newCalendarEvent } from '@plaindo/dav-core/calendar';
 import { eventDraftForRecord, transferableRecord } from '@plaindo/gtdtxt-dav';
 
 test('a saved GTD.txt record can produce a calendar event through the public packages', () => {
-  const raw = 'Walk the dog id:walk due:2026-03-30';
+  const raw = 'Walk the dog id:t7 due:2026-03-30';
   const collection = saveRecord(emptyCollection(), { destination: 'todo.txt', raw });
   const item = transferableRecord(collection, { file: 'todo.txt', raw });
   const draft = eventDraftForRecord(item, '2026-03-31', 'https://calendar.example.test/dav/');

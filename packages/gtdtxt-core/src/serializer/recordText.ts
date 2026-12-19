@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { metadataToken } from '../parser/tokens.ts';
+import type { GtdRecord } from '../models/document.ts';
 
-export const archiveFields = new Set(['pri', 'status', 'from']);
+export const archiveFields = new Set(['status', 'from']);
 
 export function rewriteTokens(raw: string, change: (token: string) => string | null): string {
   return raw.replace(/(\s*)(\S+)/gu, (match, spaces: string, token: string) => {
@@ -23,4 +24,13 @@ export function stripPrefix(raw: string, prefix: readonly (string | undefined)[]
     if (token) rest = rest.slice(token.length).trimStart();
   }
   return rest;
+}
+
+export function recordBody(raw: string, record: GtdRecord): string {
+  return stripPrefix(raw, [
+    record.status === 'open' ? undefined : 'x',
+    record.priority && `(${record.priority})`,
+    record.closureDate ?? record.invalidLeadingDates?.closureDate,
+    record.creationDate ?? record.invalidLeadingDates?.creationDate,
+  ]);
 }

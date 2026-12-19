@@ -12,14 +12,14 @@ export function currentRecord(records: LocatedRecord[], selection: Selection): L
 
 export function projectMembers(records: LocatedRecord[], project: LocatedRecord) {
   const [tag] = project.record.projects;
-  if (!tag) throw new Error('Give the project an identifying tag first.');
+  if (!tag || project.record.projects.length !== 1) throw new Error('Give the project exactly one identifying tag first.');
   if (records.some((row) => row.file === 'projects.txt' && row.record.status === 'open' &&
     recordKey(row) !== recordKey(project) && row.record.projects[0] === tag)) {
     throw new Error('Resolve the duplicate project tag first.');
   }
   const members = records.filter((row) =>
     row.record.status === 'open' && row.file !== 'done.txt' && recordKey(row) !== recordKey(project) &&
-    row.record.projects.includes(tag),
+    row.record.projects.includes(tag) && (row.file !== 'todo.txt' || row.record.projects.length === 1),
   );
   const exclusive = members.filter((row) =>
     (row.file === 'todo.txt' || row.file === 'waitingfor.txt') && row.record.projects.every((value) => value === tag),

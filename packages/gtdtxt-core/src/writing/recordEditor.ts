@@ -6,13 +6,13 @@ import { collectionFiles, listNames } from '../models/document.ts';
 import type { CollectionFile, GtdRecord, Metadata } from '../models/document.ts';
 import { parseDocument, parseRecord } from '../parser/parseDocument.ts';
 import {
-  decodeLinkValue, displayMetadataValue, encodeMetadataValue, isContextToken, isDescriptionToken, isProjectToken, metadataToken,
+  displayMetadataValue, encodeMetadataValue, isContextToken, isDescriptionToken, isProjectToken, metadataToken,
 } from '../parser/tokens.ts';
-import { rewriteTokens, stripPrefix } from '../serializer/recordText.ts';
+import { recordBody, rewriteTokens } from '../serializer/recordText.ts';
 import { serializeDocument } from '../serializer/serializeDocument.ts';
 import { isEnergyContext } from '../rules/energy.ts';
 import type { EnergyContext } from '../rules/energy.ts';
-import { analyzeRelationships, indexIdentities, locateSelection, newRecordId, recordKey } from '../rules/relationships.ts';
+import { analyzeRelationships, horizonLevel, indexIdentities, locateSelection, newRecordId, recordKey, validNewRecordId, validRecordId } from '../rules/relationships.ts';
 import { parseRecurrence } from '../rules/recurrence.ts';
 import { appendLine } from './collectionEdits.ts';
 
@@ -34,6 +34,7 @@ type RelationshipTarget = Source | { id: string };
 export interface RelationshipDraft {
   parent?: RelationshipTarget | null;
   after?: readonly RelationshipTarget[];
+  area?: RelationshipTarget | null;
 }
 
 const links = ['url', 'file'] as const;
@@ -49,8 +50,9 @@ export const editableFields: Record<EditableFile, readonly Field[]> = {
 };
 
 const restrictedKeys: Readonly<Record<string, readonly EditableFile[]>> = {
-  parent: ['todo.txt'],
+  parent: ['todo.txt', 'horizons.txt'],
   after: ['todo.txt', 'projects.txt'],
+  area: ['projects.txt'],
   t: ['todo.txt', 'ticklers.txt'],
   due: ['todo.txt', 'waitingfor.txt'],
   est: ['todo.txt'],
@@ -59,11 +61,14 @@ const restrictedKeys: Readonly<Record<string, readonly EditableFile[]>> = {
   h: ['horizons.txt'],
   from: [],
   status: [],
-  pri: [],
 };
 
 function values(record: GtdRecord | null, key: string): string[] {
   return record?.metadata.filter((field) => field.key === key).map((field) => field.value) ?? [];
+}
+
+function referencedIds(record: GtdRecord | null): string[] {
+  return [...values(record, 'after').flatMap((value) => value.split(',')), ...values(record, 'parent'), ...values(record, 'area')];
 }
 
 export function incompatibleFields(record: GtdRecord | null, destination: EditableFile): Metadata[] {
@@ -82,7 +87,7 @@ export function fieldValue(record: GtdRecord | null, field: Field): string {
     case 'projects': return record?.projects.join(' ') ?? '';
     case 'contexts': return record?.contexts.join(' ') ?? '';
     case 'priority': return record?.priority ?? '';
-    case 'url': return values(record, field).map(decodeLinkValue).join('\n');
+    case 'url': return values(record, field).join('\n');
     case 'file': return values(record, field).map(nativeFileFieldValue).join('\n');
     default: return displayMetadataValue(field, values(record, field)[0] ?? '');
   }
@@ -154,8 +159,8 @@ function commonWords(before: readonly string[], after: readonly string[]): Map<n
  * metadata token next to the word it followed. Words the user kept stay in
  * place; new words go where the user typed them.
  */
-function replaceDescription(body: Slot[], words: readonly string[]): Slot[] {
-  const oldWords = body.filter((slot) => isDescriptionToken(slot.token)).map((slot) => slot.token);
+function replaceDescription(body: Slot[], words: readonly string[], file?: CollectionFile): Slot[] {
+  const oldWords = body.filter((slot) => isDescriptionToken(slot.token, file)).map((slot) => slot.token);
   const pairs = commonWords(oldWords, words);
   // Anchor: index of the new word each non-description token follows (-1 = before all words).
   const anchored = new Map<number, Slot[]>();
@@ -164,7 +169,7 @@ function replaceDescription(body: Slot[], words: readonly string[]): Slot[] {
   let matchedOld = -1;
   let matchedNew = -1;
   for (const slot of body) {
-    if (isDescriptionToken(slot.token)) {
+    if (isDescriptionToken(slot.token, file)) {
       seen += 1;
       if (pairs.has(seen)) {
         matchedOld = seen;
@@ -222,8 +227,9 @@ export function draftRecordLine(
   description: string,
   fields: Fields,
   creationDate?: string,
+  file?: CollectionFile,
 ): string {
-  const record = parseRecord(original);
+  const record = parseRecord(original, file);
   const currentDescription = description.trim();
   const contexts = fields.contexts === undefined ? record?.contexts ?? [] : tokens(fields.contexts).map((tag) => tag.replace(/^@/u, ''));
   const changed = Object.entries(fields).filter(([field, value]) =>
@@ -232,16 +238,16 @@ export function draftRecordLine(
   if (/[\r\n]/u.test(currentDescription)) throw new FieldError('description', 'Enter a description on one line.');
 
   const words = tokens(currentDescription);
-  const misplaced = words.find((word) => !isDescriptionToken(word));
+  const misplaced = words.find((word) => !isDescriptionToken(word, file));
   if (misplaced) {
     throw new FieldError('description', `“${misplaced}” would be read as a tag or field. Use the separate fields, or edit the plain-text line.`);
   }
 
   const priority = fields.priority ?? record?.priority;
-  const date = record?.creationDate ?? creationDate;
-  const prefixLength = record ? original.length - stripPrefix(original, [record.priority && `(${record.priority})`, record.creationDate]).length : 0;
+  const date = record?.creationDate ?? record?.invalidLeadingDates?.creationDate ?? creationDate;
+  const prefixLength = record ? original.length - recordBody(original, record).length : 0;
   let body = slots(original.slice(prefixLength));
-  if (!record || currentDescription !== record.description) body = replaceDescription(body, words);
+  if (!record || currentDescription !== record.description) body = replaceDescription(body, words, file);
 
   for (const [field, value] of changed) {
     if (field === 'priority') continue;
@@ -261,7 +267,12 @@ export function draftRecordLine(
     const current = stored.map((entry) => `${field}:${entry}`);
     const entries = (field === 'url' || field === 'file' ? linkEntries(value) : [value.trim()].filter(Boolean))
       .map((entry) => {
-        if (field !== 'file') return `${field}:${encodeMetadataValue(field, entry)}`;
+        if (field !== 'file') {
+          if (field !== 'who' && field !== 'url' && /\s/u.test(entry)) {
+            throw new FieldError(field, `The ${field}: value must be a single token.`);
+          }
+          return `${field}:${encodeMetadataValue(field, entry)}`;
+        }
         const index = stored.findIndex((value) => nativeFileFieldValue(value) === entry);
         // Keep the original spelling of a retained file link, including legacy escapes.
         if (index >= 0) return `file:${stored.splice(index, 1)[0]}`;
@@ -288,7 +299,7 @@ export function draftRecordLine(
 
   const text = body.map(({ spaces, token }, index) => (index === 0 ? '' : spaces || ' ') + token).join('');
   const raw = [priority && `(${priority})`, date, text].filter(Boolean).join(' ');
-  const edited = parseRecord(raw);
+  const edited = parseRecord(raw, file);
   if (edited?.description !== words.join(' ')) {
     throw new FieldError('description', 'Use the separate fields for tags and metadata, or edit the plain-text line.');
   }
@@ -319,9 +330,6 @@ function validateFields(record: GtdRecord, destination: EditableFile, previous: 
     if (field === 'rec' && !parseRecurrence(value)) throw new FieldError('rec', 'Enter a repeat interval such as 1w or +1m.');
   }
   const recurrence = values(record, 'rec')[0];
-  if (recurrence && (moving || recurrence !== values(previous, 'rec')[0] || values(record, 'parent')[0] !== values(previous, 'parent')[0])) {
-    if (values(record, 'parent').length) throw new FieldError('rec', 'A subtask cannot repeat independently.');
-  }
   if (recurrence?.startsWith('+') && !values(record, 't').length && !values(record, 'due').length &&
       (moving || recurrence !== values(previous, 'rec')[0] || values(previous, 't').length || values(previous, 'due').length)) {
     throw new FieldError('rec', 'Scheduled repetition requires a start or due date.');
@@ -336,33 +344,47 @@ function validateRelationships(
 ) {
   const ownIds = new Set(values(record, 'id'));
   const identities = indexIdentities(others);
-  for (const key of ['parent', 'after'] as const) {
+  for (const key of ['parent', 'after', 'area'] as const) {
     const changed = values(record, key);
     const old = values(previous, key);
-    if (changed.join('\n') === old.join('\n')) continue;
+    if (sameItems(changed, old)) continue;
     if (changed.length > 1) throw new FieldError(key, `The ${key}: field accepts one entry.`);
     const targets = changed.flatMap((entry) => key === 'after' ? entry.split(',') : [entry]);
+    if (key === 'after' && targets.some((id) => !validRecordId(id))) {
+      throw new FieldError(key, 'Choose prerequisites with valid record IDs.');
+    }
     const oldIds = new Set(old.flatMap((entry) => key === 'after' ? entry.split(',') : [entry]));
     for (const id of targets) {
       if (ownIds.has(id)) throw new FieldError(key, `The ${key}: relationship would create a cycle.`);
       if (oldIds.has(id)) continue;
+      if (!validRecordId(id)) throw new FieldError(key, `Choose a valid record ID for ${key}:.`);
       const match = id && identities.resolve(id);
       if (!match) throw new FieldError(key, `Choose an existing, unique ${key === 'parent' ? 'parent' : 'prerequisite'} ID.`);
-      if (key === 'parent' && (destination !== 'todo.txt' || match.file !== 'todo.txt' || match.record.status !== 'open')) {
-        throw new FieldError(key, 'Choose an open action as the parent.');
+      if (key === 'area' && (destination !== 'projects.txt' || horizonLevel(match) !== 2)) {
+        throw new FieldError(key, 'Choose an area of focus at horizon 2.');
       }
-      if (key === 'after' && !(match.file === 'todo.txt' || match.file === 'projects.txt' || match.file === 'done.txt')) {
-        throw new FieldError(key, 'Choose an action or project as the prerequisite.');
+      if (key === 'parent') {
+        if (destination === 'horizons.txt') {
+          const current = horizonLevel({ file: destination, record });
+          const target = horizonLevel(match);
+          if (!current || !target || target <= current) throw new FieldError(key, 'Choose a higher horizon as the parent.');
+        } else if (destination !== 'todo.txt' || match.file !== 'todo.txt' || match.record.status !== 'open') {
+          throw new FieldError(key, 'Choose an open action as the parent.');
+        }
+      }
+      if (key === 'after' && match.record.status !== 'completed' &&
+        match.file !== 'todo.txt' && match.file !== 'projects.txt' && match.file !== 'waitingfor.txt' && match.file !== 'done.txt') {
+        throw new FieldError(key, 'Choose an action, project or waiting item as the prerequisite.');
       }
     }
   }
 }
 
-function replaceMetadata(raw: string, key: 'after' | 'parent', value: string): string {
+function replaceMetadata(raw: string, key: 'after' | 'parent' | 'area', value: string): string {
   const token = value ? `${key}:${value}` : '';
   let replaced = false;
   const updated = raw.replace(/(\s*)(\S+)/gu, (match, spaces: string, field: string) => {
-    if (!field.startsWith(`${key}:`) || field.length <= key.length + 1) return match;
+    if (metadataToken(field)?.key !== key) return match;
     if (replaced || !token) return '';
     replaced = true;
     return spaces + token;
@@ -393,35 +415,49 @@ function allocateLinks(
   collection: Collection,
   raw: string,
   source: Source | undefined,
+  destination: EditableFile,
   links: RelationshipDraft,
 ) {
   const records = readRecords(collection);
   const byKey = new Map(records.map((row) => [recordKey(row), row]));
   const identities = indexIdentities(records);
+  const draft = parseRecord(raw, destination);
+  const explicitIds = new Set([...values(draft, 'id'), ...referencedIds(draft)]);
+  for (const target of [links.parent, links.area, ...links.after ?? []]) {
+    if (target && 'id' in target) explicitIds.add(target.id);
+  }
   const allocated = new Map<string, string>();
   const next = { ...collection };
 
-  function targetId(target: RelationshipTarget, key: 'parent' | 'after') {
+  function targetId(target: RelationshipTarget, key: 'parent' | 'after' | 'area') {
     if ('id' in target) return target.id;
     const identity = recordKey(target);
     if (source && recordKey(source) === identity) throw new FieldError(key, 'An item cannot refer to itself.');
     const row = byKey.get(identity);
     if (!row || row.raw !== target.raw) throw new FieldError(key, 'A related item has changed. Reopen this editor.');
-    if (key === 'parent' && (row.file !== 'todo.txt' || row.record.status !== 'open')) throw new FieldError(key, 'Choose an open action as the parent.');
-    if (key === 'after' && row.file !== 'todo.txt' && row.file !== 'projects.txt') throw new FieldError(key, 'Choose an action or project as the prerequisite.');
+    if (key === 'parent' && destination === 'todo.txt' && (row.file !== 'todo.txt' || row.record.status !== 'open')) {
+      throw new FieldError(key, 'Choose an open action as the parent.');
+    }
+    if ((key === 'area' || (key === 'parent' && destination === 'horizons.txt')) && row.file !== 'horizons.txt') {
+      throw new FieldError(key, 'Choose a record from Horizons.');
+    }
+    if (key === 'after' && row.file !== 'todo.txt' && row.file !== 'projects.txt' && row.file !== 'waitingfor.txt') {
+      throw new FieldError(key, 'Choose an action, project or waiting item as the prerequisite.');
+    }
     if (identities.issue(row)) throw new FieldError(key, identities.issue(row) ?? '');
     const [existingId] = values(row.record, 'id');
     if (existingId) return existingId;
     const assigned = allocated.get(identity);
     if (assigned) return assigned;
-    let id: string;
-    id = newRecordId((candidate) => identities.has(candidate) || [...allocated.values()].includes(candidate));
+    const id = newRecordId((candidate) => identities.isReserved(candidate) || explicitIds.has(candidate), row.file);
     allocated.set(identity, id);
+    explicitIds.add(id);
     next[row.file] = updateLine(next[row.file], row.line, withToken(row.raw, `id:${id}`));
     return id;
   }
 
   if (links.parent !== undefined) raw = replaceMetadata(raw, 'parent', links.parent ? targetId(links.parent, 'parent') : '');
+  if (links.area !== undefined) raw = replaceMetadata(raw, 'area', links.area ? targetId(links.area, 'area') : '');
   if (links.after !== undefined) {
     const ids = [...new Set(links.after.map((target) => targetId(target, 'after')))];
     raw = replaceMetadata(raw, 'after', ids.join(','));
@@ -438,15 +474,23 @@ function relocateSource(collection: Collection, source: Source): Source {
   return { file: located.file, line: located.line, raw: located.raw };
 }
 
-function validateRecordIdentity(record: GtdRecord, previous: GtdRecord | null,
+function validateRecordIdentity(record: GtdRecord, previous: GtdRecord | null, destination: CollectionFile,
   others: readonly LocatedRecord[], movingFrom?: CollectionFile) {
   const ids = values(record, 'id');
   const oldIds = values(previous, 'id');
-  if (oldIds.length > 0 && ids.join('\n') !== oldIds.join('\n')) throw new Error('Keep the existing record ID.');
-  if (ids.length > 0 && oldIds.length === 0 && (ids.length !== 1 || others.some((row) => values(row.record, 'id').includes(ids[0])))) {
-    throw new Error('Use a unique record ID.');
+  if (ids.join('\n') !== oldIds.join('\n')) {
+    const identities = indexIdentities(others);
+    if (oldIds.length === 1 && !identities.has(oldIds[0])) throw new Error('Keep the existing record ID.');
+    if (ids.length !== 1 || identities.has(ids[0])) throw new Error('Use one unique record ID.');
+    const [id] = ids;
+    if (!oldIds.includes(id)) {
+      if (!validNewRecordId(id, destination)) throw new Error('Use a valid ID prefix for this list followed by digits.');
+      if (identities.isReserved(id) || referencedIds(previous).includes(id) || referencedIds(record).includes(id)) {
+        throw new Error('Choose an ID that no record still refers to.');
+      }
+    }
   }
-  if (movingFrom === 'todo.txt' && ids.some((id) =>
+  if (movingFrom === 'todo.txt' && ids.some((id) => validRecordId(id) &&
     others.some((row) => row.file === 'todo.txt' && row.record.status === 'open' && values(row.record, 'parent').includes(id)),
   )) throw new Error('Resolve the open subtask relationships before moving this action.');
 }
@@ -457,7 +501,8 @@ function renameOpenProjectReferences(next: Collection, source: Source | undefine
     let changed = false;
     document.lines = document.lines.map((line, index) => {
       if (file === source?.file && index === source.line) return line;
-      if (line.record?.status !== 'open' || !line.record.projects.includes(oldTag)) return line;
+      if (line.record?.status !== 'open' || !line.record.projects.includes(oldTag) ||
+        (file === 'todo.txt' && line.record.projects.length !== 1)) return line;
       const updated = line.raw.replace(/\S+/gu, (token) => token === `+${oldTag}` ? `+${tag}` : token);
       changed = true;
       return { ...line, raw: updated, record: parseRecord(updated) };
@@ -492,7 +537,7 @@ export function saveRecord(collection: Collection, options: {
   const { destination } = options;
   let { raw } = options;
   const source = options.source && relocateSource(collection, options.source);
-  const sourceLine = source && parseDocument(collection[source.file]).lines[source.line];
+  const sourceLine = source && parseDocument(collection[source.file], source.file).lines[source.line];
   if (source && (source.file === 'done.txt' || sourceLine?.raw !== source.raw || sourceLine.record?.status !== 'open')) {
     throw new Error('This item has changed. Reopen it from the list.');
   }
@@ -507,12 +552,12 @@ export function saveRecord(collection: Collection, options: {
     const tag = parseRecord(project)?.projects[0];
     if (tag && taskProjects.includes(tag)) collection = saveRecord(collection, { destination: 'projects.txt', raw: project });
   }
-  if (options.links && (options.links.parent !== undefined || options.links.after !== undefined)) {
-    const linked = allocateLinks(collection, raw, source, options.links);
+  if (options.links && (options.links.parent !== undefined || options.links.after !== undefined || options.links.area !== undefined)) {
+    const linked = allocateLinks(collection, raw, source, destination, options.links);
     collection = linked.collection;
     raw = linked.raw;
   }
-  let record = parseRecord(raw);
+  let record = parseRecord(raw, destination);
   if (/[\r\n]/u.test(raw) || record?.status !== 'open' || !record.description) {
     throw new FieldError('description', 'Enter an open record with a description on one line.');
   }
@@ -525,17 +570,25 @@ export function saveRecord(collection: Collection, options: {
     }
     const fields = new Set(unsupported.map(({ key, value }) => `${key}:${value}`));
     raw = raw.replace(/\s*\S+/gu, (token) => fields.has(token.trim()) ? '' : token);
-    record = parseRecord(raw)!;
+    record = parseRecord(raw, destination)!;
   }
-  if (moving && record.creationDate !== previous?.creationDate) throw new Error('Keep the original creation date when moving an item.');
-  if (record.creationDate && record.creationDate !== previous?.creationDate && !isCalendarDate(record.creationDate)) {
-    throw new Error('Enter a valid creation date.');
+  const invalidDate = record.invalidLeadingDates?.creationDate;
+  const previousInvalidDate = previous?.invalidLeadingDates?.creationDate;
+  if (moving && (record.creationDate !== previous?.creationDate || invalidDate !== previousInvalidDate)) {
+    throw new Error('Keep the original creation date when moving an item.');
+  }
+  if (invalidDate && invalidDate !== previousInvalidDate) {
+    throw new Error(`The creation date ${invalidDate} does not exist.`);
   }
   const records = readRecords(collection);
   const others = records.filter(({ file, line }) => !source || source.file !== file || source.line !== line);
-  validateRecordIdentity(record, previous, others, moving ? source.file : undefined);
+  validateRecordIdentity(record, previous, destination, others, moving ? source.file : undefined);
   validateFields(record, destination, previous, moving);
   validateRelationships(record, previous, destination, others);
+  if (destination === 'todo.txt' && record.projects.length > 1 &&
+    (moving || !sameItems(record.projects, previous?.projects ?? []))) {
+    throw new FieldError('projects', 'Choose at most one project for this action.');
+  }
   const tag = record.projects[0];
   if (destination === 'projects.txt' && !tag) throw new FieldError('projects', 'Enter a project tag.');
   if (destination === 'projects.txt' && record.projects.length !== 1) throw new FieldError('projects', 'Enter exactly one project tag.');
@@ -551,10 +604,9 @@ export function saveRecord(collection: Collection, options: {
     next[destination] = appendLine(collection[destination], raw);
   }
   if (oldTag && oldTag !== tag) {
-    if (others.some((row) => row.file === 'projects.txt' && row.record.status === 'open' && row.record.projects[0] === oldTag)) {
-      throw new Error('This project tag is shared by multiple projects and cannot be renamed automatically.');
-    }
-    renameOpenProjectReferences(next, source, oldTag, tag);
+    const shared = others.some((row) =>
+      row.file === 'projects.txt' && row.record.status === 'open' && row.record.projects.includes(oldTag));
+    if (!shared && previous?.projects.length === 1) renameOpenProjectReferences(next, source, oldTag, tag);
   }
   validateSavedRelationships(next, destination, source, record, previous, moving);
   return next;

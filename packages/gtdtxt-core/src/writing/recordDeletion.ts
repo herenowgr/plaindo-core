@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { readRecords } from '../models/collection.ts';
 import type { Collection, LocatedRecord } from '../models/collection.ts';
-import { indexIdentities, metadataValues, recordKey } from '../rules/relationships.ts';
+import { indexIdentities, metadataValues, recordKey, validRecordId } from '../rules/relationships.ts';
 import { rewriteTokens } from '../serializer/recordText.ts';
 import { applyChanges } from './collectionEdits.ts';
 import type { Changes } from './collectionEdits.ts';
@@ -16,7 +16,7 @@ function deletionReferences(records: LocatedRecord[], row: LocatedRecord) {
     const key = recordKey(item);
     if (key === recordKey(row)) continue;
     if (metadataValues(item, 'after').some((value) => value.split(',').some((id) => ids.has(id)))) after.push(key);
-    if (metadataValues(item, 'parent').some((id) => ids.has(id))) children.push(key);
+    if (metadataValues(item, 'parent').some((id) => validRecordId(id) && ids.has(id))) children.push(key);
   }
   if ((after.length || children.length) && indexIdentities(records).issue(row)) {
     throw new Error('Resolve the ambiguous ID before deleting a referenced item.');
@@ -43,22 +43,24 @@ export function deleteRecord(collection: Collection, selection: Selection, remov
   if ((after.length || children.length || project?.members.length) && !removeReferences) {
     throw new Error('Confirm deleting the item and removing its links.');
   }
-  const affected = new Set([...after, ...children, ...(project?.members.map(recordKey) ?? [])]);
+  const projectLinks = new Set(project?.members.map(recordKey));
+  const affected = new Set([...after, ...children, ...projectLinks]);
   const changes: Changes = new Map([[recordKey(row), null]]);
   for (const item of records) {
-    if (!affected.has(recordKey(item))) continue;
+    const key = recordKey(item);
+    if (!affected.has(key)) continue;
     const updated = rewriteTokens(item.raw, (token) => {
-      if (token.startsWith('parent:') && ids.has(token.slice(7))) return null;
+      if (token.startsWith('parent:') && validRecordId(token.slice(7)) && ids.has(token.slice(7))) return null;
       if (token.startsWith('after:')) {
         const references = token.slice(6).split(',');
         if (!references.some((id) => ids.has(id))) return token;
-        const remaining = references.filter((id) => !ids.has(id)).join(',');
-        return remaining ? `after:${remaining}` : null;
+        const remaining = references.filter((id) => !ids.has(id));
+        return remaining.length ? `after:${remaining.join(',')}` : null;
       }
-      if (tag && item.record.status === 'open' && item.file !== 'done.txt' && token === `+${tag}`) return null;
+      if (projectLinks.has(key) && token === `+${tag}`) return null;
       return token;
     });
-    changes.set(recordKey(item), updated);
+    changes.set(key, updated);
   }
   return applyChanges(collection, changes);
 }

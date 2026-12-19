@@ -1,17 +1,17 @@
 {
   "name": "@plaindo/gtdtxt-dav",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Transfer rules between GTD.txt records and CalDAV events.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": { "node": "^22.18.0 || >=24.0.0" },
   "files": ["dist", "README.md", "LICENSE"],
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
   },
   "scripts": { "build": "tsc -p tsconfig.json" },
   "dependencies": {
-    "@plaindo/dav-core": "0.1.0",
-    "@plaindo/gtdtxt-core": "0.1.0"
+    "@plaindo/dav-core": "0.1.1",
+    "@plaindo/gtdtxt-core": "0.1.1"
   }
 }

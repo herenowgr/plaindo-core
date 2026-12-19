@@ -34,9 +34,12 @@ export interface Metadata {
 
 export interface GtdRecord {
   status: RecordStatus;
+  statusWarning?: string;
+  relationshipWarning?: string;
   priority?: string;
   creationDate?: string;
   closureDate?: string;
+  invalidLeadingDates?: Partial<Record<'creationDate' | 'closureDate', string>>;
   description: string;
   projects: string[];
   contexts: string[];

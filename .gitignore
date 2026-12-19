@@ -3,3 +3,5 @@
 /packages/*/dist/
 /release-assets/
 *.tgz
+/BACKLOG.md
+/docs/review-assumptions.md

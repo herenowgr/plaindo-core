@@ -94,14 +94,14 @@ test('creates only selected project drafts with the action in one logical edit',
   const options = {
     destination: 'todo.txt',
     source,
-    raw: 'Updated +legacy +existing +new',
+    raw: 'Updated +new',
     newProjects: ['Finish the new outcome +new', 'Discard this draft +unused'],
   };
   const result = saveRecord(base, options);
   assert.equal(result['todo.txt'], options.raw);
   assert.equal(result['projects.txt'], 'Existing outcome +existing\nFinish the new outcome +new');
   assert.throws(() => saveRecord(base, {
-    ...options, newProjects: ['Finish the new outcome +new', 'Duplicate +existing'],
+    ...options, raw: 'Updated +existing', newProjects: ['Finish the new outcome +new', 'Duplicate +existing'],
   }), /already in use/);
   assert.equal(base['todo.txt'], 'Original +legacy');
   assert.equal(base['projects.txt'], 'Existing outcome +existing');
@@ -162,19 +162,19 @@ test('renames project memberships in active files and validates changed relation
   const base = {
     ...emptyCollection(),
     'projects.txt': 'Outcome +old',
-    'todo.txt': 'First  +old id:1\r\nSecond after:1 id:2',
+    'todo.txt': 'First  +old id:t1\r\nSecond after:t1 id:t2',
     'waitingfor.txt': 'Wait +old +another',
     'done.txt': 'x Closed +old',
   };
   const records = readRecords(base);
   const source = records.find(({ file }) => file === 'projects.txt');
   const renamed = saveRecord(base, { source, destination: 'projects.txt', raw: 'Outcome +new' });
-  assert.equal(renamed['todo.txt'], 'First  +new id:1\r\nSecond after:1 id:2');
+  assert.equal(renamed['todo.txt'], 'First  +new id:t1\r\nSecond after:t1 id:t2');
   assert.equal(renamed['waitingfor.txt'], 'Wait +new +another');
   assert.equal(renamed['done.txt'], 'x Closed +old');
   const action = records.find(({ raw }) => raw.startsWith('First'));
   assert.throws(() => saveRecord(base, {
-    source: action, destination: 'todo.txt', raw: `${action.raw} after:2`,
+    source: action, destination: 'todo.txt', raw: `${action.raw} after:t2`,
   }), /cycle/);
 });
 
@@ -192,7 +192,7 @@ test('a shifted record can be edited but a synchronized content change is preser
 });
 
 test('requires open child relationships to be resolved before moving their parent out of Actions', () => {
-  const base = { ...emptyCollection(), 'todo.txt': 'Parent id:1\nChild id:2 parent:1' };
+  const base = { ...emptyCollection(), 'todo.txt': 'Parent id:t1\nChild id:t2 parent:t1' };
   const [parent, child] = readRecords(base);
   assert.throws(() => saveRecord(base, {
     source: parent, destination: 'waitingfor.txt', raw: parent.raw,
@@ -200,8 +200,8 @@ test('requires open child relationships to be resolved before moving their paren
   const moved = saveRecord(base, {
     source: child, destination: 'waitingfor.txt', raw: child.raw, removeIncompatible: true,
   });
-  assert.equal(moved['waitingfor.txt'], 'Child id:2');
-  assert.equal(moved['todo.txt'], 'Parent id:1\n');
+  assert.equal(moved['waitingfor.txt'], 'Child id:t2');
+  assert.equal(moved['todo.txt'], 'Parent id:t1\n');
 });
 
 test('rejects project records with multiple project tags', () => {

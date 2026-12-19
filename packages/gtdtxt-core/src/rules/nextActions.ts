@@ -2,25 +2,32 @@
 import type { LocatedRecord } from '../models/collection.ts';
 import { isCalendarDate } from '../models/collection.ts';
 import { listNames } from '../models/document.ts';
-import { analyzeRelationships, dependencyIds, metadataValues, recordKey } from './relationships.ts';
+import type { CollectionFile } from '../models/document.ts';
+import { analyzeRelationships, dependencyIds, metadataValues, recordKey, validRecordId } from './relationships.ts';
 
 export { metadataValues } from './relationships.ts';
 
-export function dependencyRules(records: readonly LocatedRecord[]) {
+export type AvailabilityOptions = { unconfirmedLists?: readonly CollectionFile[] };
+
+export function dependencyRules(records: readonly LocatedRecord[], { unconfirmedLists = [] }: AvailabilityOptions = {}) {
   const graph = analyzeRelationships(records);
 
   function dependencyBlock(row: LocatedRecord, heir: LocatedRecord = row): string | undefined {
     const key = recordKey(row);
     if (graph.dependencyCycles.has(key) && heir === row) return 'Circular dependency';
     // Several after: fields add up: the record waits for every listed prerequisite.
-    for (const id of graph.inheritedDependencyIds(heir, row)) {
+    const ids = graph.inheritedDependencyIds(heir, row);
+    const invalidId = ids.find((id) => !validRecordId(id));
+    if (invalidId !== undefined) return invalidId ? `Invalid prerequisite ID: ${invalidId}` : 'Invalid prerequisite: empty ID';
+    for (const id of ids) {
       const target = graph.identities.resolve(id);
       if (!target) {
-        if (graph.identities.has(id) || !id) return id ? `Ambiguous prerequisite ID: ${id}` : 'Missing prerequisite: empty ID';
+        if (graph.identities.has(id)) return `Ambiguous prerequisite ID: ${id}`;
+        if (unconfirmedLists.length) return `Unconfirmed prerequisite: ${id}`;
         // A prerequisite that no longer exists counts as satisfied; the record shows a warning (User 0, 2026-12-12).
         continue;
       }
-      if (target.record.status === 'completed' && (target.file === 'todo.txt' || target.file === 'done.txt')) continue;
+      if (target.record.status === 'completed') continue;
       const name = target.record.description || id;
       const source = target.file === row.file ? '' : ` (in ${listNames[target.file]})`;
       if (target.record.status === 'cancelled') return `Cancelled prerequisite: “${name}”${source}`;
@@ -56,14 +63,15 @@ export function dependencyRules(records: readonly LocatedRecord[]) {
 
   /** This record's own after: IDs that no record has any more. */
   function missingPrerequisites(row: LocatedRecord) {
-    return [...new Set(dependencyIds(row))].filter((id) => id && !graph.identities.resolve(id) && !graph.identities.has(id));
+    if (unconfirmedLists.length) return [];
+    return [...new Set(dependencyIds(row))].filter((id) => validRecordId(id) && !graph.identities.has(id));
   }
 
   return { graph, dependencyBlock, relationshipIssue, projectReason, projectDependency, completionBlock, missingPrerequisites };
 }
 
-export function actionViews(records: readonly LocatedRecord[], today: string) {
-  const { graph, dependencyBlock, relationshipIssue, projectReason, projectDependency, completionBlock, missingPrerequisites } = dependencyRules(records);
+export function actionViews(records: readonly LocatedRecord[], today: string, options?: AvailabilityOptions) {
+  const { graph, dependencyBlock, relationshipIssue, projectReason, projectDependency, completionBlock, missingPrerequisites } = dependencyRules(records, options);
   const actions = records.filter((row) => row.file === 'todo.txt' && row.record.status === 'open');
 
   function blockReason(row: LocatedRecord): string | undefined {
@@ -92,7 +100,7 @@ export function actionViews(records: readonly LocatedRecord[], today: string) {
     return {
       ...row, reason: blockReason(row), completionBlock: completionBlock(row),
       missingPrerequisites: missingPrerequisites(row),
-      warning: graph.parentIssues.get(key) ?? (missingPrerequisites(row).length
+      warning: row.record.relationshipWarning ?? graph.projectWarning(row) ?? graph.parentIssues.get(key) ?? (missingPrerequisites(row).length
         ? `Prerequisite no longer exists: ${missingPrerequisites(row).join(', ')}` : undefined),
       parent: parent && { key: recordKey(parent), title: parent.record.description || parent.raw },
     };
@@ -101,6 +109,7 @@ export function actionViews(records: readonly LocatedRecord[], today: string) {
     all,
     next: all.filter((row) => !row.reason),
     projectReason,
+    projectsFor: graph.projectsFor,
     completionBlock,
     issue: graph.identities.issue,
     childrenOf: graph.childrenOf,
@@ -113,7 +122,7 @@ export function projectDetails(
   views: ReturnType<typeof actionViews>,
 ) {
   const [tag] = project.record.projects;
-  const belongs = ({ record }: LocatedRecord) => Boolean(tag && record.projects.includes(tag));
+  const belongs = (row: LocatedRecord) => views.projectsFor(row).some((candidate) => recordKey(candidate) === recordKey(project));
   const actions = views.all.filter(belongs);
   const available = actions.filter((row) => !row.reason);
   const waiting = records.filter((row) => row.file === 'waitingfor.txt' && row.record.status === 'open' && belongs(row))

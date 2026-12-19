@@ -3,7 +3,7 @@ import { isCalendarDate } from './collection.ts';
 import type { LocatedRecord } from './collection.ts';
 import { attachmentPath } from './attachments.ts';
 import { isChecklistPath, isTemplatePath } from './checklists.ts';
-import { metadataValues } from '../rules/relationships.ts';
+import { metadataValues, validRecordId } from '../rules/relationships.ts';
 import { shiftCalendarDays } from '../rules/recurrence.ts';
 
 export const weeklyReviewField = 'plaindo-weekly';
@@ -16,7 +16,8 @@ export function weeklyReview(row: LocatedRecord) {
   const [date] = metadataValues(row, 't');
   const [link] = metadataValues(row, 'file');
   const path = link && attachmentPath(link);
-  if (row.file !== 'todo.txt' || row.record.status !== 'open' || !id || !/^[a-z0-9]{6}$/u.test(id) ||
+  if (row.file !== 'todo.txt' || row.record.status !== 'open' || !id ||
+      !(validRecordId(id) || /^[a-z0-9]{6}$/u.test(id)) ||
       (mode !== 'reset' && mode !== 'keep') || !date || !isCalendarDate(date) || !path ||
       !isChecklistPath(path) || isTemplatePath(path) || metadataValues(row, 'rec')[0] !== '+1w') return;
   const [run] = metadataValues(row, weeklyReviewRun);

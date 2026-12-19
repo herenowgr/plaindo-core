@@ -13,11 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [20, 24]
+        node: [22, 24, 26]
     env:
-      PACKAGE_ARTIFACT: ${{ matrix.node == 24 && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      PACKAGE_ARTIFACT: ${{ matrix.node == 26 && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      PLAINDO_PROTOCOL_COLLECTION: ${{ github.workspace }}/.protocol-fixtures/examples/collection
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the published GTD.txt examples
+        uses: actions/checkout@v4
+        with:
+          repository: herenowgr/GTD.txt
+          ref: 6794ad84cff1af810083c7a030002eb01835b9d6
+          path: .protocol-fixtures
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}

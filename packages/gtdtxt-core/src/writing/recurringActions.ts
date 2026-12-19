@@ -3,12 +3,13 @@ import { isCalendarDate } from '../models/collection.ts';
 import { weeklyReview, weeklyReviewDate, weeklyReviewRun } from '../models/weeklyReview.ts';
 import type { LocatedRecord } from '../models/collection.ts';
 import { dependencyIds, indexIdentities, metadataValues, newRecordId, recordKey } from '../rules/relationships.ts';
-import { nextOccurrenceDates, parseRecurrence, RecurrenceDateRangeError, shiftCalendarDays } from '../rules/recurrence.ts';
+import { nextOccurrenceDates, parseRecurrence, RecurrenceDateRangeError } from '../rules/recurrence.ts';
 import type { Recurrence } from '../rules/recurrence.ts';
-import { metadataToken } from '../parser/tokens.ts';
-import { archiveFields, rewriteTokens, stripPrefix } from '../serializer/recordText.ts';
+import { isProjectToken, metadataToken } from '../parser/tokens.ts';
+import { archiveFields, recordBody, rewriteTokens } from '../serializer/recordText.ts';
 
 export type OccurrenceProof = { archived: string; next: string[] };
+export type RecurrenceChoice = { rule?: string | null; project?: string | null };
 
 // Single-value fields use their first occurrence; later copies stay in the line.
 function oneValue(row: LocatedRecord, key: string): string | undefined {
@@ -17,25 +18,28 @@ function oneValue(row: LocatedRecord, key: string): string | undefined {
 
 /**
  * Why completing this record will not create a next occurrence, if it has a
- * `rec:` that cannot repeat. Completion is never blocked by this: the record
- * closes and the `rec:` field stays in the archived line.
+ * `rec:` that cannot repeat yet, or requires a choice before completion.
  */
-export function recurrenceIssue(row: LocatedRecord, completedOn?: string, descendants?: readonly LocatedRecord[]): string | undefined {
-  return recurrenceProblem(row, completedOn, descendants)?.message;
+export function recurrenceIssue(row: LocatedRecord, completedOn?: string): string | undefined {
+  return recurrenceProblem(row, completedOn)?.message;
 }
 
 /** A short label for the list row, and the full explanation for the completion panel. */
-export function recurrenceProblem(row: LocatedRecord, completedOn?: string, descendants: readonly LocatedRecord[] = []):
+export function recurrenceProblem(row: LocatedRecord, completedOn?: string, selected?: string):
   { label: string; message: string } | undefined {
-  const value = oneValue(row, 'rec');
+  const rules = metadataValues(row, 'rec');
+  const value = selected ?? rules[0];
   if (value === undefined) return;
+  if (row.file !== 'todo.txt') {
+    return { label: 'Only actions repeat', message: 'A repeat in this list does not create a next occurrence.' };
+  }
+  if (selected === undefined && rules.length > 1) {
+    return { label: 'More than one repeat', message: 'Choose which repeat to use or complete without repeating.' };
+  }
   const schedule = parseRecurrence(value);
   if (!schedule) {
     return { label: `Repeat rec:${value} not supported`,
       message: `The repeat interval rec:${value} is not supported. No next occurrence will be created.` };
-  }
-  if (row.file !== 'todo.txt' || metadataValues(row, 'parent').length) {
-    return { label: 'Subtasks do not repeat', message: 'Only main actions repeat. No next occurrence will be created for this subtask.' };
   }
   if (metadataValues(row, 't').length > 1 || metadataValues(row, 'due').length > 1) {
     return { label: 'Repeat date not clear', message: 'This item has more than one start or due date. No next occurrence will be created.' };
@@ -50,14 +54,13 @@ export function recurrenceProblem(row: LocatedRecord, completedOn?: string, desc
   }
   if (completedOn && isCalendarDate(completedOn)) {
     try {
-      const { shift } = projectRoot(row, completedOn, schedule, weeklyReview(row));
-      for (const child of descendants) projectChild(child, shift);
+      projectRoot(row, completedOn, schedule, weeklyReview(row));
     } catch (error) {
       if (error instanceof RecurrenceDateRangeError) {
         return { label: 'Repeat date out of range',
           message: 'The next repeat date is outside the supported range. No next occurrence will be created.' };
       }
-      // Other issues in the tree are validated when preparing the successor.
+      throw error;
     }
   }
 }
@@ -81,83 +84,56 @@ function projectRoot(root: LocatedRecord, completedOn: string, schedule: Recurre
   return { dates: { t: date, due: projected.dates.due ? date : undefined }, shift };
 }
 
-function projectChild(row: LocatedRecord, shift: number) {
-  const prior = actionDates(row);
-  return {
-    t: prior.t && shiftCalendarDays(prior.t, shift),
-    due: prior.due && shiftCalendarDays(prior.due, shift),
-  };
-}
-
-export function cloneRecurringTree(
-  root: LocatedRecord,
-  descendants: readonly LocatedRecord[],
+export function repeatAction(
+  row: LocatedRecord,
   records: readonly LocatedRecord[],
   completedOn: string,
-): string[] {
-  const schedule = parseRecurrence(oneValue(root, 'rec') ?? '');
-  if (!schedule) throw new Error('Resolve the invalid repeat interval before completing this action.');
-  if (root.file !== 'todo.txt' || metadataValues(root, 'parent').length) {
-    throw new Error('Only root actions can repeat.');
+  choice?: RecurrenceChoice,
+): string | undefined {
+  const rules = metadataValues(row, 'rec');
+  if (row.file !== 'todo.txt' || !rules.length || choice?.rule === null) return;
+  if (rules.length > 1 && choice?.rule === undefined) {
+    throw new Error('Choose which repeat to use or complete without repeating.');
   }
-
+  const rule = choice?.rule ?? rules[0];
+  if (!rules.includes(rule)) throw new Error('Choose one of the recorded repeat values.');
+  const schedule = parseRecurrence(rule);
+  if (!schedule || recurrenceProblem(row, completedOn, rule)) return;
+  const projects = row.record.projects;
+  if (projects.length > 1 && choice?.project === undefined) {
+    throw new Error('Choose a project for the next action or repeat it without a project.');
+  }
+  const project = choice?.project === null ? undefined : choice?.project ?? projects[0];
+  if (project && !projects.includes(project)) throw new Error('Choose one of the recorded projects.');
+  const review = weeklyReview(row);
   const identities = indexIdentities(records);
-  const tree = [root, ...descendants];
-  const oldIds = new Set<string>();
-  const requiredIds = new Set<string>();
-  const review = weeklyReview(root);
-  if (review) requiredIds.add(review.id);
-  for (const row of tree) {
-    const problem = identities.issue(row);
-    if (problem) throw new Error(problem);
-    const id = oneValue(row, 'id');
-    if (id) oldIds.add(id);
-    if (row !== root && metadataValues(row, 'rec').length) {
-      throw new Error('Resolve independent recurrence on a subtask before repeating its parent.');
+  const problem = identities.issue(row);
+  if (problem) throw new Error(problem);
+  const id = review && newRecordId(identities.isReserved);
+  const { dates } = projectRoot(row, completedOn, schedule, review);
+  const { priority } = row.record;
+  const written = new Set<string>();
+  const body = rewriteTokens(recordBody(row.raw, row.record), (token) => {
+    if (isProjectToken(token)) {
+      if (written.has('project') || !project) return null;
+      written.add('project');
+      return `+${project}`;
     }
-    for (const link of [...metadataValues(row, 'parent'), ...dependencyIds(row)]) requiredIds.add(link);
-  }
-  const newIds = new Map<string, string>();
-  const generated = new Set<string>();
-  for (const id of requiredIds) {
-    if (!oldIds.has(id)) continue;
-    let replacement: string;
-    replacement = newRecordId((id) => identities.has(id) || generated.has(id));
-    newIds.set(id, replacement);
-    generated.add(replacement);
-  }
-
-  const nextRoot = projectRoot(root, completedOn, schedule, review);
-  return tree.map((row) => {
-    const { creationDate, closureDate, status } = row.record;
-    const archival = status !== 'open';
-    const priority = archival ? oneValue(row, 'pri') : row.record.priority;
-    if (priority && !/^[A-Z]$/u.test(priority)) throw new Error('Resolve the invalid archived priority first.');
-    const prefix = archival ? ['x', closureDate, creationDate] : [priority && `(${priority})`, creationDate];
-    const dates = row === root ? nextRoot.dates : projectChild(row, nextRoot.shift);
-
-    const added = new Set<string>();
-    const body = rewriteTokens(stripPrefix(row.raw, prefix), (token) => {
-      const metadata = metadataToken(token);
-      if (!metadata) return token;
-      const { key, value } = metadata;
-      if (archiveFields.has(key)) return null;
-      if (review && key === weeklyReviewRun) return null;
-      if (key === 'id') {
-        const id = newIds.get(value);
-        return id ? `id:${id}` : null;
-      }
-      if (key === 'parent') return `parent:${newIds.get(value) ?? value}`;
-      if (key === 'after') return `after:${value.split(',').map((id) => newIds.get(id) ?? id).join(',')}`;
-      if (key === 't' || key === 'due') {
-        added.add(key);
-        return dates[key] ? `${key}:${dates[key]}` : null;
-      }
-      return token;
-    });
-    const newDates = (['t', 'due'] as const).flatMap((key) => dates[key] && !added.has(key) ? [`${key}:${dates[key]}`] : []);
-    return [...(priority ? [`(${priority})`] : []), completedOn, body.trim(), ...newDates].join(' ');
+    const metadata = metadataToken(token);
+    if (!metadata) return token;
+    const { key } = metadata;
+    if (archiveFields.has(key) || (review && key === weeklyReviewRun)) return null;
+    if (key === 'id') return id ? `id:${id}` : null;
+    if (key === 'rec' || key === 't' || key === 'due') {
+      if (written.has(key)) return null;
+      written.add(key);
+      if (key === 'rec') return `rec:${rule}`;
+      return dates[key] ? `${key}:${dates[key]}` : null;
+    }
+    return token;
   });
+  const newDates = (['t', 'due'] as const).flatMap((key) => dates[key] && !written.has(key) ? [`${key}:${dates[key]}`] : []);
+  return [priority && `(${priority})`, completedOn, body.trim(), ...newDates].filter(Boolean).join(' ');
 }
 
 export function unchangedSuccessor(records: readonly LocatedRecord[], proof: OccurrenceProof): LocatedRecord[] | undefined {
